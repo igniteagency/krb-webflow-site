@@ -1,8 +1,5 @@
-import { animatedDetailsAccordions } from '$components/accordions';
+import { initDetailsGroups } from '$components/details';
 import Dialog from '$components/dialog';
-import { initLightboxGalleries, initLightboxes } from '$components/lightbox';
-import { initNav } from '$components/nav';
-import { initNewsletter } from '$components/newsletter';
 import { setCurrentYear } from '$utils/current-year';
 import '$utils/disable-webflow-scroll';
 import { disableWebflowAnchorSmoothScroll } from '$utils/disable-webflow-scroll';
@@ -24,6 +21,7 @@ window.Webflow?.push(() => {
   addMainElementId();
   handleExternalLinks();
   setSearchResultTextFromQuery();
+  initRevealFallback();
 
   initComponents();
   UIFunctions();
@@ -37,18 +35,18 @@ function initComponents() {
 }
 
 function UIFunctions() {
+  window.conditionalLoadScript('[data-el="counter"]', 'components/counter.js');
   duplicateMarqueeList();
-  initNewsletter();
-  initLightboxes();
-  initLightboxGalleries();
-  initRevealFallback();
-  animatedDetailsAccordions();
-  initNav();
-  window.conditionalLoadScript('[data-slider-el="component"]', 'components/slider.js');
+  initDetailsGroups();
   window.conditionalLoadScript(
-    '[data-history-timeline="component"], .history-timeline_component',
-    'components/history-timeline.js'
+    '[data-video-controller="starter-native-v1"]',
+    'components/native-video.js'
   );
+  window.conditionalLoadScript(
+    '[data-el="switching-tabs-component"], .switcing-tabs_component, .switching-tabs_component',
+    'components/switching-tabs.js'
+  );
+  window.conditionalLoadScript('[data-network-map]', 'components/network-map.js');
 }
 
 function webflowOverrides() {

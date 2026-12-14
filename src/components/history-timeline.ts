@@ -1,4 +1,4 @@
-import { initLightboxGallery } from '$components/lightbox';
+import { initLightboxGallery } from '$utils/history-lightbox';
 
 const COMPONENT_SELECTOR = '[data-history-timeline="component"], .history-timeline_component';
 const SECTION_SELECTOR = '.section_history-timeline';
@@ -15,7 +15,7 @@ const YEAR_TEXT_SELECTOR = '[data-history-year], .history-timeline_slide-overlay
 const LIGHTBOX_GALLERY_SELECTOR = '[data-lightbox-gallery]';
 const LIGHTBOX_TEMPLATE_SELECTOR = '[data-lightbox-template], [data-newsletter-lightbox-template]';
 const IMAGE_SELECTOR = '.history-timeline_slide-image';
-const SWIPER_JS_URL = 'https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js';
+const SWIPER_JS_URL = 'https://cdn.jsdelivr.net/npm/swiper@11.2.10/swiper-bundle.min.js';
 const DEFAULT_SWIPER_SPEED_IN_MS = 700;
 const DEFAULT_IMAGE_ROTATION_DELAY_IN_MS = 3500;
 const NAV_LOOP_COPY_COUNT = 3;
@@ -35,6 +35,8 @@ type SwiperInstance = {
   slideToLoop?: (index: number, speed?: number) => void;
   on: (eventName: string, callback: () => void) => void;
   update: () => void;
+  destroy: (deleteInstance?: boolean, cleanStyles?: boolean) => void;
+  params: { speed: number };
 };
 
 type HistorySlide = {
@@ -48,19 +50,23 @@ class HistoryTimeline {
   private readonly component: HTMLElement;
   private readonly section: HTMLElement;
   private readonly slides: HistorySlide[];
-  private readonly speed: number;
+  private readonly configuredSpeed: number;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private pointerInside = false;
+  private lightboxOpen = false;
   private readonly imageRotationDelay: number;
   private mainSwiper: SwiperInstance | null = null;
   private navSwiper: SwiperInstance | null = null;
   private imageRotationTimer: number | null = null;
   private navResetTimer: number | null = null;
   private navDisplayIndex = 0;
+  private syncingNav = false;
 
   constructor(component: HTMLElement) {
     this.component = component;
     this.section = component.closest<HTMLElement>(SECTION_SELECTOR) || component;
     this.slides = this.getSlides();
-    this.speed = getPositiveNumber(
+    this.configuredSpeed = getPositiveNumber(
       component.dataset[DURATION_ATTRIBUTE],
       DEFAULT_SWIPER_SPEED_IN_MS
     );
@@ -68,6 +74,10 @@ class HistoryTimeline {
       component.dataset[IMAGE_DURATION_ATTRIBUTE],
       DEFAULT_IMAGE_ROTATION_DELAY_IN_MS
     );
+  }
+
+  private get speed() {
+    return this.reducedMotion.matches ? 0 : this.configuredSpeed;
   }
 
   init() {
@@ -78,18 +88,26 @@ class HistoryTimeline {
     const navWrapperEl = this.section.querySelector<HTMLElement>(NAV_WRAPPER_SELECTOR);
 
     if (!mainSwiperEl || !navSwiperEl || !navWrapperEl || !this.slides.length) {
-      console.warn('Skipping invalid history timeline component', this.component);
+      console.error('Skipping invalid history timeline component', this.component);
       return;
     }
 
     this.component.dataset[INITIALISED_ATTRIBUTE] = 'true';
     this.buildYearNavigation(navWrapperEl);
+    this.initSwipers(mainSwiperEl, navSwiperEl);
     this.initNavigationEvents(navWrapperEl);
     this.initLightboxGalleries();
     this.initImageStates();
-    this.initSwipers(mainSwiperEl, navSwiperEl);
     this.navDisplayIndex = 0;
     this.syncToSlide(0, 0);
+    this.initRotationPauses();
+  }
+
+  destroy() {
+    this.mainSwiper?.destroy(true, true);
+    this.navSwiper?.destroy(true, true);
+    if (this.navResetTimer) window.clearTimeout(this.navResetTimer);
+    if (this.imageRotationTimer) window.clearInterval(this.imageRotationTimer);
   }
 
   private getSlides() {
@@ -129,8 +147,11 @@ class HistoryTimeline {
     navSlide.dataset.historyIndex = String(index);
     navSlide.dataset.historyCopy = String(copyIndex);
     navSlide.setAttribute('role', 'button');
-    navSlide.setAttribute('tabindex', '0');
-    navSlide.setAttribute('aria-label', `Go to ${year}`);
+    navSlide.setAttribute('tabindex', '-1');
+    navSlide.setAttribute(
+      'aria-label',
+      `Go to ${year}, milestone ${index + 1} of ${this.slides.length}`
+    );
     setNavSlideYear(navSlide, year);
 
     return navSlide;
@@ -157,6 +178,18 @@ class HistoryTimeline {
 
     navWrapperEl.addEventListener('click', activate);
     navWrapperEl.addEventListener('keydown', (event) => {
+      const currentIndex = this.mainSwiper?.realIndex || 0;
+      const destinations: Record<string, number> = {
+        ArrowLeft: (currentIndex - 1 + this.slides.length) % this.slides.length,
+        ArrowRight: (currentIndex + 1) % this.slides.length,
+        Home: 0,
+        End: this.slides.length - 1,
+      };
+      if (event.key in destinations) {
+        event.preventDefault();
+        this.mainSwiper?.slideToLoop?.(destinations[event.key], this.speed);
+        return;
+      }
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
       activate(event);
@@ -230,7 +263,7 @@ class HistoryTimeline {
   }
 
   private syncMainToNav() {
-    if (!this.navSwiper || !this.mainSwiper || !this.slides.length) return;
+    if (this.syncingNav || !this.navSwiper || !this.mainSwiper || !this.slides.length) return;
 
     const index = this.getLogicalNavIndex(this.navSwiper.activeIndex);
     this.navDisplayIndex = this.navSwiper.activeIndex;
@@ -247,8 +280,12 @@ class HistoryTimeline {
   }
 
   private syncToSlide(index: number, speed = this.speed) {
-    this.updateNavState(index);
+    this.slides.forEach((slide, slideIndex) => {
+      slide.el.inert = slideIndex !== index;
+      slide.el.setAttribute('aria-hidden', String(slideIndex !== index));
+    });
     this.syncNavRail(index, speed);
+    this.updateNavState(index);
 
     this.resetImageRotation(index);
   }
@@ -265,12 +302,12 @@ class HistoryTimeline {
     const crossesLoopBoundary = Math.abs(index - currentLogicalIndex) > this.slides.length / 2;
     if (crossesLoopBoundary) {
       this.navDisplayIndex = this.getMiddleNavDisplayIndex(currentLogicalIndex);
-      this.navSwiper.slideTo(this.navDisplayIndex, 0, false);
+      this.moveNav(this.navDisplayIndex, 0);
     }
 
     const targetIndex = this.getClosestNavDisplayIndex(index);
     this.navDisplayIndex = targetIndex;
-    this.navSwiper.slideTo(targetIndex, speed, false);
+    this.moveNav(targetIndex, speed);
 
     const middleIndex = this.getMiddleNavDisplayIndex(index);
     if (!crossesLoopBoundary || targetIndex === middleIndex) return;
@@ -278,11 +315,21 @@ class HistoryTimeline {
     this.navResetTimer = window.setTimeout(
       () => {
         this.navDisplayIndex = middleIndex;
-        this.navSwiper?.slideTo(middleIndex, 0, false);
+        this.moveNav(middleIndex, 0);
+        this.updateNavState(index);
         this.navResetTimer = null;
       },
       Math.max(speed, 0) + 50
     );
+  }
+
+  private moveNav(index: number, speed: number) {
+    this.syncingNav = true;
+    try {
+      this.navSwiper?.slideTo(index, speed, false);
+    } finally {
+      this.syncingNav = false;
+    }
   }
 
   private getClosestNavDisplayIndex(index: number) {
@@ -311,26 +358,74 @@ class HistoryTimeline {
   }
 
   private updateNavState(activeIndex: number) {
+    const moveFocus = this.section
+      .querySelector(NAV_WRAPPER_SELECTOR)
+      ?.contains(document.activeElement);
     this.section
       .querySelectorAll<HTMLElement>(`${NAV_WRAPPER_SELECTOR} > .swiper-slide`)
       .forEach((slide) => {
         const isActive = Number(slide.dataset.historyIndex) === activeIndex;
         slide.classList.toggle(ACTIVE_CLASS, isActive);
         slide.setAttribute('aria-current', isActive ? 'true' : 'false');
+        const displayIndex =
+          Number(slide.dataset.historyCopy) * this.slides.length +
+          Number(slide.dataset.historyIndex);
+        slide.tabIndex = displayIndex === this.navDisplayIndex ? 0 : -1;
+        if (moveFocus && slide.tabIndex === 0) slide.focus({ preventScroll: true });
       });
   }
 
   private resetImageRotation(activeIndex: number) {
+    const slide = this.slides[activeIndex];
+    if (slide) {
+      slide.imageIndex = 0;
+      this.setActiveImage(slide, 0);
+    }
+    this.updateImageRotation();
+  }
+
+  private initRotationPauses() {
+    this.component.addEventListener('pointerenter', () => {
+      this.pointerInside = true;
+      this.updateImageRotation();
+    });
+    this.component.addEventListener('pointerleave', () => {
+      this.pointerInside = false;
+      this.updateImageRotation();
+    });
+    this.component.addEventListener('focusin', () => this.updateImageRotation());
+    this.component.addEventListener('focusout', () =>
+      window.setTimeout(() => this.updateImageRotation(), 0)
+    );
+    document.addEventListener('visibilitychange', () => this.updateImageRotation());
+    this.component.addEventListener('history-lightbox-change', (event) => {
+      this.lightboxOpen = (event as CustomEvent<boolean>).detail;
+      this.updateImageRotation();
+    });
+    this.reducedMotion.addEventListener('change', () => {
+      if (this.mainSwiper) this.mainSwiper.params.speed = this.speed;
+      if (this.navSwiper) this.navSwiper.params.speed = this.speed;
+      this.updateImageRotation();
+    });
+  }
+
+  private updateImageRotation() {
     if (this.imageRotationTimer) {
       window.clearInterval(this.imageRotationTimer);
       this.imageRotationTimer = null;
     }
 
-    const slide = this.slides[activeIndex];
+    if (
+      this.reducedMotion.matches ||
+      this.pointerInside ||
+      this.lightboxOpen ||
+      document.hidden ||
+      this.component.contains(document.activeElement)
+    )
+      return;
+    const slide = this.slides[this.mainSwiper?.realIndex || 0];
     if (!slide || slide.images.length < 2) return;
 
-    slide.imageIndex = 0;
-    this.setActiveImage(slide, 0);
     this.imageRotationTimer = window.setInterval(() => {
       slide.imageIndex = (slide.imageIndex + 1) % slide.images.length;
       this.setActiveImage(slide, slide.imageIndex);
@@ -338,9 +433,12 @@ class HistoryTimeline {
   }
 
   private setActiveImage(slide: HistorySlide, activeIndex: number) {
-    slide.images.forEach((image, index) =>
-      image.classList.toggle(ACTIVE_CLASS, index === activeIndex)
-    );
+    slide.images.forEach((image, index) => {
+      const active = index === activeIndex;
+      image.classList.toggle(ACTIVE_CLASS, active);
+      image.tabIndex = active ? 0 : -1;
+      image.setAttribute('aria-hidden', String(!active));
+    });
   }
 }
 
@@ -392,29 +490,19 @@ function isSwiperReady() {
 function initHistoryTimeline() {
   if (!hasHistoryTimeline() || !isSwiperReady()) return;
 
-  document
-    .querySelectorAll<HTMLElement>(COMPONENT_SELECTOR)
-    .forEach((component) => new HistoryTimeline(component).init());
-}
-
-function loadExternalScript(url: string, scriptName?: string) {
-  if (isSwiperReady()) return Promise.resolve();
-
-  return new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = url;
-    script.defer = true;
-    script.onload = () => {
-      scriptName &&
-        document.dispatchEvent(
-          new CustomEvent(`scriptLoaded:${scriptName}`, {
-            detail: { url, name: scriptName, scriptName },
-          })
-        );
-      resolve();
-    };
-    script.onerror = () => reject(new Error(`Failed to load script: ${url}`));
-    document.head.appendChild(script);
+  document.querySelectorAll<HTMLElement>(COMPONENT_SELECTOR).forEach((component) => {
+    const timeline = new HistoryTimeline(component);
+    try {
+      timeline.init();
+    } catch (error) {
+      timeline.destroy();
+      delete component.dataset[INITIALISED_ATTRIBUTE];
+      component.querySelectorAll<HTMLElement>(MAIN_SLIDE_SELECTOR).forEach((slide) => {
+        slide.inert = false;
+        slide.removeAttribute('aria-hidden');
+      });
+      console.error('Failed to initialise history timeline', error);
+    }
   });
 }
 
@@ -431,7 +519,7 @@ function loadSwiper() {
           placement: 'head',
           scriptName: 'swiper',
         })
-      : loadExternalScript(SWIPER_JS_URL, 'swiper'));
+      : Promise.reject(new Error('The site script loader is unavailable')));
 
   swiperLoadPromise.then(initHistoryTimeline).catch((error) => {
     console.error('Failed to load Swiper JS for history timeline', error);
