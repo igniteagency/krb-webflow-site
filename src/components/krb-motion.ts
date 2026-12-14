@@ -6,6 +6,8 @@ const IMAGE_SELECTOR =
   '.image-wrapper:has(> .image-clip > .image > img), .blog_image-wrapper:has(img), .post-header_media:has(> img)';
 const FULL_IMAGE_SELECTOR =
   '.post-header_media:has(> img), .section_full-image .image-wrapper, .section_media-spread .media-spread_primary.w-variant-9d441ddc-5dbf-45a5-97bb-676622139f78 > .image-wrapper, .section_content-section .content-section_layout:not(.w-variant-145102da-d2c7-fe63-d84b-36178f62d532):not(.w-variant-1455e40b-28f4-b80f-3eeb-90291432c808) > .image-wrapper';
+const TRIGGER_SELECTOR =
+  '.divider, .card_item, .sacred-heart-network_art, .blog_text-wrapper, .heading-lockup_bottom, .media-spread_copy, .academic-results_context, .testimonial_quote, .row_item, .resource-item_component, .accordions_item, .full-image_copy > .paragraph, .full-image_copy > .button-group';
 const HERO_SELECTOR = '.section_hero .image-wrapper';
 const INTRO_SELECTOR = '.intro_statement-text';
 const HEADING_SELECTOR =
@@ -144,10 +146,12 @@ export function initImageFallbacks() {
         observer?.observe(image);
       });
     document
-      .querySelectorAll<HTMLElement>('.divider, .card_item, .sacred-heart-network_art')
+      .querySelectorAll<HTMLElement>(TRIGGER_SELECTOR)
       .forEach((element) => {
         if (
-          element.closest('.section_history-timeline, dialog, .w-condition-invisible') ||
+          element.closest(
+            '.section_hero, .section_scroll-sequence, .section_history-timeline, dialog, [popover], .w-condition-invisible'
+          ) ||
           element.getBoundingClientRect().top < innerHeight
         )
           return;
