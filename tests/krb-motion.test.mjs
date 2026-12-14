@@ -9,9 +9,9 @@ test('full-image shrink and parallax share entry, midpoint and exit across a vie
   const entry = scrollValues('full', 900, 600, 900, false);
   const middle = scrollValues('full', 150, 600, 900, false);
   const exit = scrollValues('full', -600, 600, 900, false);
-  assert.deepEqual(entry, { translate: -54, scale: 1.12 });
+  assert.deepEqual(entry, { translate: -120, scale: 1.12 });
   assert.deepEqual(middle, { translate: 0, scale: 1.06 });
-  assert.deepEqual(exit, { translate: 54, scale: 1 });
+  assert.deepEqual(exit, { translate: 120, scale: 1 });
   assert.deepEqual(scrollValues('full', -900, 600, 900, false), exit);
 });
 test('a below-photo caption extends the timeline without increasing photo travel', () => {
@@ -19,7 +19,7 @@ test('a below-photo caption extends the timeline without increasing photo travel
     wrapperHeight = 800,
     viewport = 900;
   assert.deepEqual(scrollValues('full', viewport, wrapperHeight, viewport, false, photoHeight), {
-    translate: -54,
+    translate: -120,
     scale: 1.12,
   });
   assert.deepEqual(scrollValues('full', 50, wrapperHeight, viewport, false, photoHeight), {
@@ -28,7 +28,7 @@ test('a below-photo caption extends the timeline without increasing photo travel
   });
   assert.deepEqual(
     scrollValues('full', -wrapperHeight, wrapperHeight, viewport, false, photoHeight),
-    { translate: 54, scale: 1 }
+    { translate: 120, scale: 1 }
   );
   assert.equal(
     scrollValues('standalone', viewport, wrapperHeight, viewport, false, photoHeight).translate,
@@ -37,7 +37,7 @@ test('a below-photo caption extends the timeline without increasing photo travel
 });
 test('hero begins without a translate jump and standalone/mobile movement stays reduced', () => {
   assert.equal(scrollValues('hero', 0, 600, 900, false).translate, 0);
-  assert.equal(scrollValues('hero', -600, 600, 900, false).translate, 54);
+  assert.equal(scrollValues('hero', -600, 600, 900, false).translate, 120);
   assert.equal(scrollValues('standalone', 900, 600, 900, false).translate, -12);
   assert.equal(scrollValues('standalone', 900, 600, 900, true).translate, -6);
   assert.equal(scrollValues('full', 900, 600, 900, true).scale, 1.07);

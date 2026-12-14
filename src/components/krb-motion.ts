@@ -45,7 +45,7 @@ export function scrollValues(
   const progress = clamp((viewport - top) / (viewport + height));
   const eased = progress * progress * (3 - 2 * progress);
   const distance =
-    photoHeight * (role === 'standalone' ? (mobile ? 0.01 : 0.02) : mobile ? 0.045 : 0.09);
+    photoHeight * (role === 'standalone' ? (mobile ? 0.01 : 0.02) : mobile ? 0.1 : 0.2);
   return {
     translate: role === 'hero' ? clamp(-top / height) * distance : (progress * 2 - 1) * distance,
     scale: role === 'full' ? 1 + (mobile ? 0.07 : 0.12) * (1 - eased) : 1,
