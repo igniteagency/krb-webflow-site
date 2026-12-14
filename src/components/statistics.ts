@@ -2,7 +2,7 @@ export {};
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const counters = Array.from(document.querySelectorAll('[data-statistics] [data-statistic-value]'))
-  .filter((element) => /^\d+(?:\.\d+)?%?$/.test(element.textContent?.trim() ?? ''))
+  .filter((element) => /^\d+(?:\.\d+)?[%+]?$/.test(element.textContent?.trim() ?? ''))
   .map((element) => ({
     element,
     started: false,

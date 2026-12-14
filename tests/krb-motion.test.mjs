@@ -52,7 +52,7 @@ test('card and film photos do not enter the scroll-parallax roles', () => {
   image.parentElement.matches = () => false;
   image.matches = (selector) => selector === '.blog_image-wrapper';
   assert.equal(imageRole(image), 'card');
-  image.closest = () => ({});
+  image.closest = (selector) => (selector.includes('.section_scroll-sequence') ? {} : null);
   assert.equal(imageRole(image), 'none');
 });
 
@@ -194,7 +194,7 @@ test('simple reveal fallbacks are inert with native triggers and mark entered pa
     try {
       initImageFallbacks();
       assert.equal(observed.size, native ? 0 : 1);
-      assert.equal(element.dataset.motionTrigger, undefined);
+      assert.equal(element.dataset.motionTrigger, native ? undefined : 'pending');
       if (!native) {
         notify([{ target: element, isIntersecting: true, boundingClientRect: { bottom: 800 } }]);
         assert.equal(element.dataset.motionTrigger, 'visible');

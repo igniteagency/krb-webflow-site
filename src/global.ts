@@ -6,7 +6,6 @@ import { disableWebflowAnchorSmoothScroll } from '$utils/disable-webflow-scroll'
 import handleExternalLinks from '$utils/external-link';
 import addMainElementId from '$utils/main-element-id';
 import { duplicateMarqueeList } from '$utils/marquee-list';
-import { initRevealFallback } from '$utils/reveal-fallback';
 import { setSearchResultTextFromQuery } from '$utils/search-query-text';
 
 window.Webflow = window.Webflow || [];
@@ -21,13 +20,10 @@ window.Webflow?.push(() => {
   addMainElementId();
   handleExternalLinks();
   setSearchResultTextFromQuery();
-  initRevealFallback();
 
   initComponents();
   UIFunctions();
   webflowOverrides();
-
-  loadScrollTimelineCSSPolyfill();
 });
 
 function initComponents() {
@@ -51,8 +47,4 @@ function UIFunctions() {
 
 function webflowOverrides() {
   disableWebflowAnchorSmoothScroll();
-}
-
-function loadScrollTimelineCSSPolyfill() {
-  window.loadScript('https://flackr.github.io/scroll-timeline/dist/scroll-timeline.js');
 }

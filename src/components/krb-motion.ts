@@ -9,7 +9,7 @@ const FULL_IMAGE_SELECTOR =
 const HERO_SELECTOR = '.section_hero .image-wrapper';
 const INTRO_SELECTOR = '.intro_statement-text';
 const HEADING_SELECTOR =
-  ':is(.section_pathways, .section_full-image, .section_media-spread, .section_intro, .section_news, .section_cta, .section_content-section, .section_academic-results) h2.heading';
+  'main section:not(.section_hero) h2.heading:not([data-motion-heading="false"])';
 const HERO_HEADING_SELECTOR = '.section_hero .hero_heading h1';
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const compact = () => matchMedia('(max-width: 767px)').matches;
@@ -21,7 +21,10 @@ const isDesigner = () =>
 type MotionWindow = Window & { Flip?: typeof FlipPlugin };
 
 export function imageRole(image: HTMLElement) {
-  if (image.closest('.section_film-reveal, .section_history-timeline, dialog')) return 'none';
+  if (
+    image.closest('.section_film-reveal, .section_history-timeline, .section_scroll-sequence, dialog')
+  )
+    return 'none';
   if (image.matches(HERO_SELECTOR)) return 'hero';
   if (image.matches(FULL_IMAGE_SELECTOR)) return 'full';
   return image.matches('.blog_image-wrapper') || image.parentElement?.matches('.card_item')
@@ -148,6 +151,7 @@ export function initImageFallbacks() {
           element.getBoundingClientRect().top < innerHeight
         )
           return;
+        element.dataset.motionTrigger = 'pending';
         pendingTriggers.add(element);
         observer?.observe(element);
       });
@@ -319,7 +323,14 @@ export function splitLines(
 }
 
 function initText(statement: HTMLElement, kind: 'intro' | 'heading' = 'intro') {
-  if (statement.dataset.krbMotion || statement.querySelector('a,button,input') || reduced()) return;
+  if (
+    statement.dataset.krbMotion ||
+    statement.querySelector('a,button,input') ||
+    statement.closest('dialog, [popover], details:not([open]), .w-condition-invisible') ||
+    !statement.getClientRects().length ||
+    reduced()
+  )
+    return;
   statement.dataset.krbMotion = kind;
   const original = statement.innerHTML;
   const phrases = statement.textContent?.match(/[^.!?,;]+[.!?,;]?\s*/g) || [];
@@ -398,7 +409,8 @@ function initText(statement: HTMLElement, kind: 'intro' | 'heading' = 'intro') {
     if ('IntersectionObserver' in window) {
       observer = new IntersectionObserver(
         (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) reveal();
+          if (entries.some((entry) => entry.isIntersecting || entry.boundingClientRect.bottom < 0))
+            reveal();
         },
         { rootMargin: '0px 0px -8% 0px' }
       );
