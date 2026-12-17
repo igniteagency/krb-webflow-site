@@ -7,8 +7,10 @@
 const COMPONENT_SELECTOR = '[data-slider-el="component"]';
 const SWIPER_JS_URL = 'https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js';
 const DEFAULT_SWIPER_SPEED_IN_MS = 600;
+const DEFAULT_AUTOPLAY_DELAY_IN_MS = 3000;
 const DURATION_ATTRIBUTE = 'sliderDuration';
 const SLIDE_DURATION_ATTRIBUTE = 'sliderSlideDuration';
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 function getSliderDuration(swiperComponent: HTMLElement) {
   const duration = Number(swiperComponent.dataset[DURATION_ATTRIBUTE]);
@@ -29,6 +31,22 @@ function applySlideDurationOverrides(slideEls: NodeListOf<HTMLElement>) {
   });
 }
 
+function clampProgress(percentage: number) {
+  if (!Number.isFinite(percentage)) {
+    return 0;
+  }
+
+  return Math.round(Math.min(1, Math.max(0, 1 - percentage)) * 10000) / 10000;
+}
+
+function setPaginationProgress(paginationEl: HTMLElement | null, progress: number) {
+  if (!paginationEl) {
+    return;
+  }
+
+  paginationEl.style.setProperty('--progress', String(progress));
+}
+
 class Slider {
   COMPONENT_SELECTOR = COMPONENT_SELECTOR;
   NAV_PREV_BUTTON_SELECTOR = '[data-slider-el="nav-prev"]';
@@ -44,6 +62,8 @@ class Slider {
   }
 
   initSliders() {
+    const reducedMotionQuery = window.matchMedia?.(REDUCED_MOTION_QUERY) ?? null;
+
     this.swiperComponents.forEach((swiperComponent) => {
       const swiperEl = swiperComponent.querySelector('.swiper');
       const swiperWrapperEl = swiperComponent.querySelector('.swiper-wrapper');
@@ -73,21 +93,31 @@ class Slider {
             clickable: true,
             bulletClass: 'slider_pagination-bullet',
             bulletActiveClass: 'is-active',
-            renderBullet: (_index: number, className: string) =>
-              `<button type="button" class="${className}"></button>`,
+            renderBullet: (index: number, className: string) =>
+              `<button type="button" class="${className}" aria-label="Go to slide ${index + 1}"></button>`,
           }
         : false;
       const speed = getSliderDuration(swiperComponent);
+      const canAutoplay = slideEls.length > 1;
+      const prefersReducedMotion = reducedMotionQuery?.matches ?? false;
+      const autoplayConfig =
+        canAutoplay && !prefersReducedMotion
+          ? {
+              delay: DEFAULT_AUTOPLAY_DELAY_IN_MS,
+              disableOnInteraction: false,
+              waitForTransition: false,
+            }
+          : false;
       applySlideDurationOverrides(slideEls);
+      setPaginationProgress(paginationEl, autoplayConfig ? 0 : 1);
 
-      this.swiper = new Swiper(swiperEl, {
+      let isTransitioning = false;
+
+      const swiper = new Swiper(swiperEl, {
         loop: false,
         rewind: true,
         speed,
-        autoplay: {
-          delay: 3000,
-          disableOnInteraction: false,
-        },
+        autoplay: autoplayConfig,
         effect: 'fade',
         fadeEffect: {
           crossFade: true,
@@ -102,7 +132,67 @@ class Slider {
         a11y: {
           enabled: true,
         },
+        on: {
+          autoplayTimeLeft: (activeSwiper, _timeLeft, percentage) => {
+            if (isTransitioning && activeSwiper.autoplay?.paused) {
+              return;
+            }
+            isTransitioning = false;
+            setPaginationProgress(paginationEl, clampProgress(percentage));
+          },
+          beforeTransitionStart: (activeSwiper) => {
+            if (!activeSwiper.autoplay?.running) {
+              return;
+            }
+            isTransitioning = true;
+            setPaginationProgress(paginationEl, 0);
+          },
+          slideChange: (activeSwiper) => {
+            if (!activeSwiper.autoplay?.running) {
+              setPaginationProgress(paginationEl, 1);
+              return;
+            }
+            isTransitioning = true;
+            setPaginationProgress(paginationEl, 0);
+          },
+          autoplayStart: () => {
+            isTransitioning = false;
+          },
+          autoplayResume: () => {
+            isTransitioning = false;
+          },
+          autoplayStop: () => {
+            isTransitioning = false;
+            setPaginationProgress(paginationEl, 1);
+          },
+        },
       });
+
+      this.swiper = swiper;
+
+      if (canAutoplay && reducedMotionQuery?.addEventListener) {
+        reducedMotionQuery.addEventListener('change', (event) => {
+          if (swiper.destroyed) {
+            return;
+          }
+
+          if (event.matches) {
+            swiper.autoplay?.stop();
+            setPaginationProgress(paginationEl, 1);
+            return;
+          }
+
+          swiper.params.autoplay = {
+            ...(typeof swiper.params.autoplay === 'object' ? swiper.params.autoplay : {}),
+            delay: DEFAULT_AUTOPLAY_DELAY_IN_MS,
+            disableOnInteraction: false,
+            waitForTransition: false,
+          };
+          isTransitioning = false;
+          setPaginationProgress(paginationEl, 0);
+          swiper.autoplay?.start();
+        });
+      }
     });
   }
 }
